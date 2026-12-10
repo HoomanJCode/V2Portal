@@ -24,16 +24,42 @@ def engine_for_kind(kind: str) -> str:
     return AUTO
 
 
+def profile_requires_xray(profile) -> bool:
+    """Return whether a profile uses a feature that stock sing-box lacks."""
+    if profile.kind != "vless" or not isinstance(profile.outbound, dict):
+        return engine_for_kind(profile.kind) == XRAY
+
+    settings = profile.outbound.get("settings")
+    vnext = settings.get("vnext") if isinstance(settings, dict) else None
+    users = (
+        vnext[0].get("users")
+        if isinstance(vnext, list) and vnext and isinstance(vnext[0], dict)
+        else None
+    )
+    encrypted = bool(
+        isinstance(users, list)
+        and users
+        and isinstance(users[0], dict)
+        and users[0].get("encryption") not in (None, "", "none")
+    )
+    stream = profile.outbound.get("streamSettings")
+    xhttp = isinstance(stream, dict) and stream.get("network") == "xhttp"
+    return encrypted or xhttp
+
+
 def resolve_engine(
-    kind: str, strategy: str = "", explicit: str = "", default: str = SINGBOX
+    kind: str, strategy: str = "", explicit: str = "", default: str = SINGBOX,
+    profile=None,
 ) -> str:
     """Resolve the engine for a single profile.
 
-    Order: explicit choice, then kind-required engine, then strategy-required
-    engine (leastLoad -> xray), then the configured default.
+    Order: explicit choice, profile-required engine, kind-required engine,
+    strategy-required engine (leastLoad -> xray), then the configured default.
     """
     if explicit and explicit != AUTO:
         return explicit
+    if profile is not None and profile_requires_xray(profile):
+        return XRAY
     kind_engine = engine_for_kind(kind)
     if kind_engine != AUTO:
         return kind_engine

@@ -47,7 +47,7 @@ def _resolve_group_engine(
         engine = explicit
     else:
         required = {
-            resolve_engine(p.kind, "", p.engine, AUTO)
+            resolve_engine(p.kind, "", p.engine, AUTO, profile=p)
             for p in profiles
         }
         required.discard(AUTO)
@@ -84,6 +84,12 @@ def _assert_engine_compatible(profiles: list[Profile], engine: str) -> None:
     for profile in profiles:
         if profile.kind not in supported:
             raise ValueError(f"engine {engine} does not support profile kind {profile.kind}")
+        if engine == "sing-box" and resolve_engine(
+            profile.kind, "", "", "sing-box", profile=profile
+        ) == "xray":
+            raise ValueError(
+                f"profile {profile.name!r} uses a VLESS feature unsupported by sing-box"
+            )
 
 
 def _group_ref(
@@ -573,7 +579,9 @@ def resolve_target(store, selection, default_engine: str = SINGBOX) -> Target:
         return Target(
             type="single",
             name=selection.name,
-            engine=resolve_engine(selection.kind, "", selection.engine, default_engine),
+            engine=resolve_engine(
+                selection.kind, "", selection.engine, default_engine, profile=selection
+            ),
             profile_ids=[selection.id],
             profiles=[selection],
         )

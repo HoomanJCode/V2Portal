@@ -131,20 +131,35 @@ def _split_endpoint(endpoint: str) -> tuple[str, int]:
 def _tls(stream: dict) -> dict | None:
     if not isinstance(stream, dict):
         raise ValueError("streamSettings must be an object")
-    if stream.get("security") != "tls":
+    security = stream.get("security")
+    if security not in ("tls", "reality"):
         return None
     tls = stream.get("tlsSettings", {})
     if not isinstance(tls, dict):
         raise ValueError("tlsSettings must be an object")
+    reality = stream.get("realitySettings", {}) if security == "reality" else {}
+    if not isinstance(reality, dict):
+        raise ValueError("realitySettings must be an object")
     obj: dict = {"enabled": True}
-    if tls.get("serverName"):
-        obj["server_name"] = tls["serverName"]
+    server_name = reality.get("serverName") if security == "reality" else tls.get("serverName")
+    if server_name:
+        obj["server_name"] = server_name
     if tls.get("alpn"):
         obj["alpn"] = tls["alpn"]
     if tls.get("allowInsecure"):
         obj["insecure"] = True
-    if tls.get("fingerprint"):
-        obj["utls"] = {"enabled": True, "fingerprint": tls["fingerprint"]}
+    fingerprint = reality.get("fingerprint") if security == "reality" else tls.get("fingerprint")
+    if fingerprint:
+        obj["utls"] = {"enabled": True, "fingerprint": fingerprint}
+    if security == "reality":
+        public_key = reality.get("publicKey")
+        if not isinstance(public_key, str) or not public_key.strip():
+            raise ValueError("realitySettings.publicKey is required")
+        obj["reality"] = {
+            "enabled": True,
+            "public_key": public_key,
+            "short_id": reality.get("shortId", ""),
+        }
     return obj
 
 
@@ -187,6 +202,8 @@ def _transport(stream: dict) -> dict | None:
     if not isinstance(stream, dict):
         raise ValueError("streamSettings must be an object")
     net = stream.get("network", "tcp")
+    if net == "xhttp":
+        raise ValueError("sing-box does not support the XHTTP transport; use Xray")
     if net == "ws":
         ws = stream.get("wsSettings", {})
         if not isinstance(ws, dict):
@@ -483,6 +500,8 @@ class SingBoxAdapter(EngineAdapter):
             return outbound
         if kind in ("vmess", "vless"):
             vnext, user = _vnext_user(profile)
+            if kind == "vless" and user.get("encryption") not in (None, "", "none"):
+                raise ValueError("sing-box does not support VLESS encryption; use Xray")
             outbound = {
                 "type": kind,
                 "server": vnext["address"],

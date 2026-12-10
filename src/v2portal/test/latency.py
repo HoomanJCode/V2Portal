@@ -519,7 +519,9 @@ def test_websocket_profile(
         result.not_testable = True
         return result
     engines = engines or {}
-    engine = resolve_engine(profile.kind, "", profile.engine, settings.default_engine)
+    engine = resolve_engine(
+        profile.kind, "", profile.engine, settings.default_engine, profile=profile
+    )
     result.engine = engine
     proc: Proc | None = None
     path: str | None = None
@@ -705,7 +707,9 @@ def _connect_ms(port: int, host: str, dst_port: int, timeout: float = 10.0) -> f
 
 def build_test_config(profile: Profile, settings, port: int) -> tuple[str, dict]:
     """Build the minimal engine config used to probe one profile."""
-    engine = resolve_engine(profile.kind, "", profile.engine, settings.default_engine)
+    engine = resolve_engine(
+        profile.kind, "", profile.engine, settings.default_engine, profile=profile
+    )
     adapter = get_adapter(engine)
     test_settings = replace(settings, listen="127.0.0.1", mixed_port=port, log_level="error")
     target = Target(
