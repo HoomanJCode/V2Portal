@@ -129,6 +129,12 @@ def test_http_fetch_passes_proxy(monkeypatch):
     captured.clear()
     fetch("https://example.com/sub")
     assert "proxy" not in captured
+    assert captured["trust_env"] is False
+
+    captured.clear()
+    fetch("https://example.com/sub", proxy="env")
+    assert "proxy" not in captured
+    assert captured["trust_env"] is True
 
 
 def test_invalid_proxy_type_raises():
@@ -177,3 +183,70 @@ def test_resolve_proxy_arg_unknown_raises(tmp_path):
     store = _store(tmp_path)
     with pytest.raises(ValueError, match="proxy must be a URL"):
         fetcher.resolve_proxy_arg(store, "not-a-server")
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (fetcher.httpx.ConnectTimeout("sensitive-url"), "timed out"),
+        (fetcher.httpx.ProxyError("proxy-user:proxy-password"), "proxy connection failed"),
+        (fetcher.httpx.ConnectError("SSL certificate failure sensitive-url"), "TLS certificate verification failed"),
+        (fetcher.httpx.ConnectError("sensitive-url"), "connection failed"),
+    ],
+)
+def test_http_failure_is_typed_and_redacted(monkeypatch, failure, message):
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def get(self, url):
+            raise failure
+
+    monkeypatch.setattr(fetcher.httpx, "Client", Client)
+    with pytest.raises(FetchError, match=message) as exc:
+        fetch("https://example.com/sub/sensitive-url",
+              proxy="http://proxy-user:proxy-password@example.com:8080")
+    assert "selected proxy" in str(exc.value)
+    assert "proxy-password" not in str(exc.value)
+    assert "sensitive-url" not in str(exc.value)
+
+
+def test_resolve_direct_and_env_modes(tmp_path):
+    store = _store(tmp_path)
+    assert fetcher.resolve_proxy_arg(store, "direct") is None
+    assert fetcher.resolve_proxy_arg(store, "env") == "env"
+
+def test_direct_fetch_ignores_ambient_proxy(monkeypatch):
+    import os
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"fixture")
+        def log_message(self, *args):
+            pass
+
+    for key in tuple(os.environ):
+        if key.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/sub"
+        body, _ = fetch(url)
+        assert body == "fixture"
+        with pytest.raises(FetchError, match="environment proxy"):
+            fetch(url, proxy="env")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

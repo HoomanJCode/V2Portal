@@ -193,3 +193,25 @@ def test_update_deletes_vanished_and_prunes_groups(tmp_path):
     assert new_profiles[0].name == "Custom"  # name preserved for unchanged node
     assert set(group.profile_ids) == {p.id for p in new_profiles}
     assert len([p for p in store.config.profiles if p.subscription_id == sub.id]) == 2
+
+def test_empty_refresh_does_not_prune_existing_nodes(tmp_path):
+    f = tmp_path / "sub.txt"
+    f.write_text(FIXTURE_LINKS[0])
+    store = ConfigStore(tmp_path / "config.json")
+    store.load()
+    sub, profiles, _ = import_subscription("S", f.as_uri())
+    store.add_subscription(sub)
+    store.add_profile(profiles[0])
+    group = store.add_group(Group(name="G", type="single", profile_ids=[profiles[0].id]))
+    f.write_text("")
+    with pytest.raises(ValueError, match="no valid profiles"):
+        update_subscription(store, sub.id)
+    assert store.config.profiles == profiles
+    assert group.profile_ids == [profiles[0].id]
+
+
+def test_invalid_link_warning_does_not_reveal_credential(tmp_path):
+    f = tmp_path / "sub.txt"
+    f.write_text("unknown://sensitive-user:sensitive-password@host")
+    _, _, errors = import_subscription("S", f.as_uri())
+    assert errors == ["link 1: invalid or unsupported share link"]

@@ -88,7 +88,7 @@ def _add(store) -> None:
     if kind == "sub":
         url = widgets.input_text("Subscription URL")
         default_proxy = store.config.settings.subscription_proxy or ""
-        proxy = widgets.input_text("Proxy (leave empty to use default)", default_proxy)
+        proxy = widgets.input_text("Proxy (blank = direct; env = shell proxy)", default_proxy)
         try:
             # Accept a proxy URL or a local server id.
             resolved_proxy = resolve_proxy_arg(store, proxy or None)
@@ -336,7 +336,7 @@ def _subscriptions(store) -> None:
 
 def _do_update(store, sub_id: str) -> None:
     default_proxy = store.config.settings.subscription_proxy or ""
-    proxy = widgets.input_text("Proxy (leave empty to use default)", default_proxy)
+    proxy = widgets.input_text("Proxy (blank = direct; env = shell proxy)", default_proxy)
     try:
         # Accept a proxy URL or a local server id.
         resolved_proxy = resolve_proxy_arg(store, proxy or None)
