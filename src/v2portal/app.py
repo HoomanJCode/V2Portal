@@ -486,8 +486,10 @@ def _add_command_parser(parser: argparse.ArgumentParser) -> None:
     subscription_add.add_argument("name", help="display name for this subscription")
     subscription_add.add_argument("url", help="subscription URL (https, http, file, or paste)")
     subscription_add.add_argument("--user-agent", help="custom User-Agent header for HTTP requests")
+    subscription_add.add_argument("--no-fetch", action="store_true",
+                                  help="save the subscription URL without downloading nodes; refresh later")
     subscription_add.add_argument("--proxy",
-                                 help="proxy URL (socks5://host:port, http://host:port) or a local server ID to fetch through")
+                                 help="proxy URL, local server ID, env (shell proxy), or direct (default)")
 
     subscription_update = subscription_commands.add_parser(
         "update", aliases=["refresh"],
@@ -507,7 +509,7 @@ def _add_command_parser(parser: argparse.ArgumentParser) -> None:
     subscription_update.add_argument("--all", action="store_true", dest="update_all",
                                      help="update all enabled subscriptions")
     subscription_update.add_argument("--proxy",
-                                     help="proxy URL (socks5://host:port, http://host:port) or a local server ID to fetch through")
+                                     help="proxy URL, local server ID, env (shell proxy), or direct (default)")
 
     subscription_edit = subscription_commands.add_parser(
         "edit",
@@ -1424,7 +1426,12 @@ def main(argv: list[str] | None = None) -> int:
             args.command in ("subscription", "subscriptions", "sub")
             and getattr(args, "subscription_command", None) in ("update", "refresh")
         )
-        if not args.no_auto_update and not explicit_subscription_update:
+        deferred_registration = (
+            args.command in ("subscription", "subscriptions", "sub")
+            and getattr(args, "subscription_command", None) == "add"
+            and getattr(args, "no_fetch", False)
+        )
+        if not args.no_auto_update and not explicit_subscription_update and not deferred_registration:
             _auto_update(store)
         # Only show health warnings on status/health, not every command.
         if args.command in ("status", "health") and not args.no_auto_update:
@@ -1790,6 +1797,20 @@ def _subscription_command(store: ConfigStore, args) -> int:
         if not args.name.strip():
             raise ValueError("subscription name must be non-empty text")
         url = validate_subscription_url(args.url)
+        if args.no_fetch:
+            from .models import Subscription
+
+            if args.proxy is not None:
+                raise ValueError("--no-fetch cannot be combined with --proxy; choose a proxy when refreshing")
+            existing = next((s for s in store.list_subscriptions() if s.url == url), None)
+            if existing is not None:
+                print(f"{existing.id}  subscription already registered; refresh it to download profiles")
+                return 0
+            sub = store.add_subscription(Subscription(name=args.name.strip(), url=url,
+                                                       user_agent=args.user_agent))
+            store.save()
+            print(f"{sub.id}  registered; not yet fetched (0 profiles)")
+            return 0
         proxy = resolve_proxy_arg(store, args.proxy)
         sub, profiles, errors = import_subscription(
             args.name, url, user_agent=args.user_agent, proxy=proxy

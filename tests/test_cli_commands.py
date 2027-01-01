@@ -87,6 +87,9 @@ def test_explicit_subscription_update_skips_startup_auto_update(tmp_path, monkey
     assert app.main(["subscription", "update", "001"]) == 0
     assert calls == []
 
+    assert app.main(["subscription", "add", "later", "https://example.com/sub", "--no-fetch"]) == 0
+    assert calls == []
+
     assert app.main(["subscription", "list"]) == 0
     assert calls == ["auto"]
 
@@ -1090,3 +1093,38 @@ def test_settings_set_single(tmp_path, capsys):
     args = app.build_parser().parse_args(["settings", "mixed-port", "1081"])
     assert app._settings_command(store, args) == 0
     assert store.config.settings.mixed_port == 1081
+
+def test_subscription_register_without_fetch_then_refresh(tmp_path, capsys, monkeypatch):
+    from v2portal.subs import fetcher
+
+    path = tmp_path / "sub.txt"
+    path.write_text("socks://user:pass@127.0.0.1:1080")
+    store = _store(tmp_path)
+    native_fetch = fetcher.fetch
+    def unexpected(*args, **kwargs):
+        pytest.fail("registration must not fetch")
+    monkeypatch.setattr(fetcher, "fetch", unexpected)
+    args = app.build_parser().parse_args(
+        ["subscription", "add", "pending", path.as_uri(), "--no-fetch"]
+    )
+    assert app._subscription_command(store, args) == 0
+    sub = store.list_subscriptions()[0]
+    assert sub.profile_ids == [] and sub.last_updated is None
+    assert "registered; not yet fetched" in capsys.readouterr().out
+    assert app._subscription_command(store, args) == 0
+    assert len(store.list_subscriptions()) == 1
+    monkeypatch.setattr(fetcher, "fetch", native_fetch)
+    args = app.build_parser().parse_args(["subscription", "refresh", sub.id])
+    assert app._subscription_command(store, args) == 0
+    assert len(sub.profile_ids) == 1 and sub.last_updated is not None
+
+
+def test_subscription_no_fetch_rejects_invalid_url(tmp_path):
+    from v2portal.subs.fetcher import FetchError
+    store = _store(tmp_path)
+    args = app.build_parser().parse_args(
+        ["subscription", "add", "bad", "ftp://example.com/sub", "--no-fetch"]
+    )
+    with pytest.raises(FetchError):
+        app._subscription_command(store, args)
+    assert not store.list_subscriptions()

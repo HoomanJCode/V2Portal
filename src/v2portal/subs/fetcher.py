@@ -58,12 +58,16 @@ def resolve_proxy_arg(store, proxy: str | None) -> str | None:
     if proxy is None or not str(proxy).strip():
         return None
     value = str(proxy).strip()
+    if value.lower() == "direct":
+        return None
+    if value.lower() == "env":
+        return "env"
     if "://" in value:
         return value
     server = store.get_server(value) if store is not None else None
     if server is None:
         raise ValueError(
-            f"proxy must be a URL (socks5://host:port) or a server id, got: {value}"
+            "proxy must be a URL (socks5://host:port), a server id, direct, or env"
         )
     scheme = "http" if server.protocol == "http" else "socks5"
     return f"{scheme}://127.0.0.1:{server.port}"
@@ -74,8 +78,9 @@ def fetch(url: str, user_agent: str | None = None, proxy: str | None = None) -> 
 
     Supports ``https://``/``http://`` (via httpx), ``file://`` (local path),
     and ``paste://<payload>`` (inline payload). Header keys are lowercased.
-    When *proxy* is given (e.g. ``socks5://127.0.0.1:1080``), HTTP requests
-    are routed through it.
+    No proxy means a direct request, ignoring ambient proxy variables.
+    An explicit proxy URL routes through that proxy; ``env`` opts in to
+    HTTPX environment proxy settings. TLS verification remains enabled.
     """
     url = validate_subscription_url(url)
     if user_agent is not None and not isinstance(user_agent, str):
@@ -105,26 +110,31 @@ def fetch(url: str, user_agent: str | None = None, proxy: str | None = None) -> 
         raise FetchError("unsupported subscription URL scheme")
 
     headers = {"User-Agent": user_agent or DEFAULT_USER_AGENT}
-    client_opts: dict = {"follow_redirects": True, "timeout": 30.0, "headers": headers}
-    if proxy:
+    # httpx otherwise inherits HTTP_PROXY, HTTPS_PROXY and ALL_PROXY even
+    # when the user did not select a subscription proxy. Opt in to those
+    # settings explicitly, and never silently route through them.
+    use_env = proxy == "env"
+    route = "environment proxy" if use_env else ("selected proxy" if proxy else "direct")
+    client_opts: dict = {"follow_redirects": True, "timeout": 30.0, "headers": headers,
+                         "trust_env": use_env}
+    if proxy and not use_env:
         client_opts["proxy"] = proxy
     try:
         with httpx.Client(**client_opts) as client:
             resp = client.get(url)
             resp.raise_for_status()
             return resp.text, {k.lower(): v for k, v in resp.headers.items()}
-    except httpx.TimeoutException:
-        raise FetchError("request timed out — check your network or proxy") from None
+    except httpx.TimeoutException as exc:
+        raise FetchError(f"request timed out ({type(exc).__name__}; {route}) — check the connection") from None
+    except httpx.ProxyError:
+        raise FetchError(f"proxy connection failed ({route})") from None
     except httpx.ConnectError as exc:
-        # Strip verbose SSL/library details — the proxy URL is enough context.
-        msg = str(exc).split(": ", 1)[-1].split("\n")[0]
-        hint = f" (proxy: {proxy})" if proxy else ""
-        raise FetchError(f"connection failed — {msg}{hint}") from exc
+        # Inspect the category only: exception strings can contain a URL,
+        # username, password, or token. Never print them.
+        detail = str(exc).lower()
+        kind = "TLS certificate verification failed" if "certificate" in detail else "connection failed"
+        raise FetchError(f"{kind} ({route})") from None
     except httpx.HTTPStatusError as exc:
-        raise FetchError(f"http {exc.response.status_code}") from exc
-    except httpx.HTTPError as exc:
-        # Keep the message short — strip verbose httpcore/h11 internals.
-        msg = str(exc).split("\n")[0].strip()
-        if len(msg) > 200:
-            msg = msg[:197] + "..."
-        raise FetchError(msg) from exc
+        raise FetchError(f"http {exc.response.status_code} ({route})") from None
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, ImportError) as exc:
+        raise FetchError(f"subscription request failed ({type(exc).__name__}; {route})") from None

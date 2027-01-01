@@ -174,11 +174,12 @@ def _build(sub_id: str, url: str, user_agent: str | None, proxy: str | None = No
             profiles.append(profile)
     else:
         links = parse_payload(body)
-        for link in links:
+        for index, link in enumerate(links):
             try:
                 profile = decode_link(link)
-            except ShareLinkError as exc:
-                errors.append(f"{link[:40]}: {exc}")
+            except ShareLinkError:
+                # Share links and decoder exceptions can contain credentials.
+                errors.append(f"link {index + 1}: invalid or unsupported share link")
                 continue
             key = _profile_key(profile)
             if key in seen:
@@ -219,7 +220,7 @@ def update_subscription(store, sub_id: str, proxy: str | None = None) -> tuple[l
 
     existing = {p.share_link: p for p in store.config.profiles if p.subscription_id == sub_id}
     profiles, errors, traffic, expires = _build(sub_id, sub.url, sub.user_agent, proxy=proxy)
-    if existing and errors and not profiles:
+    if existing and not profiles:
         raise ValueError(
             "subscription payload contained no valid profiles; keeping existing nodes"
         )

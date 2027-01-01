@@ -122,6 +122,24 @@ v2portal subscription refresh SUBSCRIPTION_ID
 v2portal subscription refresh --all
 ```
 
+By default, an explicit subscription add or refresh uses a direct HTTP
+connection, not the shell's inherited proxy variables. Use `--proxy env`
+to opt into those variables, `--proxy SERVER_ID` or a proxy URL to select
+a proxy, or `--proxy direct` to make the direct route explicit. The TUI
+prefills its configured subscription proxy; clear the field for direct access.
+
+To register a subscription even when its provider is unreachable, without
+fetching any nodes, use:
+
+```bash
+v2portal subscription add my-provider https://example.com/subscription --no-fetch
+v2portal subscription refresh SUBSCRIPTION_ID
+```
+
+A failed or empty refresh keeps previously imported nodes. Network errors
+identify the route and failure category without printing subscription or
+proxy credentials.
+
 Subscription sources can also be local files or pasted share-link text:
 
 ```bash
