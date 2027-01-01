@@ -96,6 +96,12 @@ def _json_profile(entry: dict, index: int) -> Profile:
 
 def _profile_key(p: Profile) -> tuple:
     """Best-effort dedupe key: (kind, host, port, credential)."""
+    # Xray JSON imports already have a stable hash of their canonical outbound.
+    # Unlike the display name, it identifies identical records even if the
+    # provider supplies several different remarks, and preserves distinct
+    # transports that happen to use the same endpoint.
+    if p.kind == "manual" and p.share_link and p.share_link.startswith("xray-json://"):
+        return ("xray-json", p.share_link)
     outbound = p.outbound
     settings = outbound.get("settings", {})
     servers = settings.get("servers") or settings.get("vnext")
@@ -218,7 +224,12 @@ def update_subscription(store, sub_id: str, proxy: str | None = None) -> tuple[l
     if sub is None:
         raise ValueError(f"subscription not found: {sub_id}")
 
-    existing = {p.share_link: p for p in store.config.profiles if p.subscription_id == sub_id}
+    old_profiles = [p for p in store.config.profiles if p.subscription_id == sub_id]
+    existing: dict[str, Profile] = {}
+    for old in old_profiles:
+        # Keep the first stable ID when an older import stored the same
+        # canonical share link under multiple IDs.
+        existing.setdefault(old.share_link, old)
     profiles, errors, traffic, expires = _build(sub_id, sub.url, sub.user_agent, proxy=proxy)
     if existing and not profiles:
         raise ValueError(
@@ -231,19 +242,30 @@ def update_subscription(store, sub_id: str, proxy: str | None = None) -> tuple[l
             profile.id = old.id
             profile.name = old.name or profile.name
 
-    new_links = {p.share_link for p in profiles}
-    removed_ids = [
-        p.id
-        for p in store.config.profiles
-        if p.subscription_id == sub_id and p.share_link not in new_links
-    ]
+    new_links = {p.share_link: p.id for p in profiles}
+    # Old duplicate links can have distinct, valid IDs used by groups or
+    # direct server/routing references. Map those aliases to the surviving
+    # identity rather than leaving a dangling reference.
+    aliases = {old.id: new_links[old.share_link] for old in old_profiles
+               if old.share_link in new_links and old.id != new_links[old.share_link]}
+    removed_ids = {old.id for old in old_profiles if old.share_link not in new_links}
+    if len({p.id for p in profiles}) != len(profiles):
+        raise ValueError("duplicate refreshed profile ID; keeping existing nodes")
 
     store.notify_destructive("subscription-update")
     store.config.profiles = [
         p for p in store.config.profiles if p.subscription_id != sub_id
     ] + profiles
     for group in store.config.groups:
-        group.profile_ids = [pid for pid in group.profile_ids if pid not in removed_ids]
+        group.profile_ids = list(dict.fromkeys(
+            aliases.get(pid, pid) for pid in group.profile_ids if pid not in removed_ids
+        ))
+    for server in store.config.servers:
+        if server.outbound_type == "profile" and server.outbound_id in aliases:
+            server.outbound_id = aliases[server.outbound_id]
+    for rule in store.config.routing.rules:
+        if rule.target_id in aliases:
+            rule.target_id = aliases[rule.target_id]
 
     sub.profile_ids = [p.id for p in profiles]
     sub.last_updated = now_iso()

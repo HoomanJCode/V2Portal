@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..models import profile_display_kind
+
 from ..test.latency import (
     load_results,
     probe_many,
@@ -38,7 +40,7 @@ def _select_profiles(store):
     if scope == "routing_targets":
         return select_profiles(store, "routing_targets")
     members = widgets.multi_select(
-        "Profiles", [(p.id, f"{p.kind:>10}  {p.name}") for p in store.list_profiles()]
+        "Profiles", [(p.id, f"{profile_display_kind(p):>14}  {p.name}") for p in store.list_profiles()]
     )
     return select_profiles(store, ("profiles", members)) if members else []
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..models import profile_display_kind
+
 from ..outbounds import manual, vpn
 from ..outbounds.groups import (
     classify_refs,
@@ -21,7 +23,7 @@ def _split(text: str) -> list[str]:
 
 def _member_choices(store) -> list[tuple[str, str]]:
     """Profiles, subscriptions, groups, and servers as picker choices."""
-    choices = [(p.id, f"{p.kind:>10}  {p.name}") for p in store.list_profiles()]
+    choices = [(p.id, f"{profile_display_kind(p):>14}  {p.name}") for p in store.list_profiles()]
     choices += [(s.id, f"{'subscription':>10}  {s.name}") for s in store.list_subscriptions()]
     choices += [(g.id, f"{'group':>10}  {g.name}") for g in store.list_groups()]
     choices += [
@@ -241,7 +243,7 @@ def _transfer(store) -> None:
         widgets.show_message("Imported", f"Added {len(added)} profiles.")
     elif action == "export_links":
         members = widgets.multi_select(
-            "Profiles", [(p.id, f"{p.kind:>10}  {p.name}") for p in store.list_profiles()]
+            "Profiles", [(p.id, f"{profile_display_kind(p):>14}  {p.name}") for p in store.list_profiles()]
         )
         if not members:
             return
@@ -357,7 +359,7 @@ def _profiles(store) -> None:
     if not profiles:
         widgets.show_message("No profiles", "Add one first.")
         return
-    choice = widgets.menu("Profiles", [(p.id, f"{p.kind:>10}  {p.name}") for p in profiles])
+    choice = widgets.menu("Profiles", [(p.id, f"{profile_display_kind(p):>14}  {p.name}") for p in profiles])
     if choice is None:
         return
     profile = store.get_profile(choice)

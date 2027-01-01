@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..models import profile_display_kind
+
 from ..routing.rules import add_rule, validate_rule
 from ..models import RoutingRule
 from . import widgets
@@ -21,7 +23,7 @@ def _resolve_target_name(store, rule) -> str:
         return "(no target)"
     profile = store.get_profile(rule.target_id)
     if profile:
-        return f"{profile.kind} {profile.name}"
+        return f"{profile_display_kind(profile)} {profile.name}"
     group = store.get_group(rule.target_id)
     if group:
         return f"group {group.name}"

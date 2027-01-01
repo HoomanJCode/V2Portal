@@ -494,6 +494,8 @@ def test_profile_add_server_creates_localhost_profile(tmp_path, capsys):
     assert profile is not None
     assert profile.kind == "socks"
     assert profile.name == "via-server"
+    assert profile.id != sv.id
+    store.load()  # persisted entity IDs must remain unique
     assert profile.outbound["settings"]["servers"][0]["address"] == "127.0.0.1"
     assert profile.outbound["settings"]["servers"][0]["port"] == 1081
 
@@ -1128,3 +1130,27 @@ def test_subscription_no_fetch_rejects_invalid_url(tmp_path):
     with pytest.raises(FetchError):
         app._subscription_command(store, args)
     assert not store.list_subscriptions()
+
+def test_subscription_update_all_keeps_unique_ids_for_duplicate_json(tmp_path, capsys):
+    store = _store(tmp_path)
+    node = {"protocol": "vless", "settings": {
+        "address": "fixture.example", "port": 443,
+        "id": "00000000-0000-0000-0000-000000000001", "encryption": "none"}}
+    first = tmp_path / "first.json"
+    first.write_text(json.dumps([{"remarks": "one", "outbounds": [node]},
+                                 {"remarks": "two", "outbounds": [node]}]))
+    second = tmp_path / "second.txt"
+    second.write_text("socks://user:pass@192.0.2.1:1080")
+    for name, path in (("a", first), ("b", second)):
+        args = app.build_parser().parse_args(
+            ["subscription", "add", name, path.as_uri(), "--no-fetch"])
+        assert app._subscription_command(store, args) == 0
+    for _ in range(2):
+        store.load()
+        args = app.build_parser().parse_args(["subscription", "update", "--all"])
+        assert app._subscription_command(store, args) == 0
+        store.load()
+        assert len(store.config.profiles) == 2
+        assert len({p.id for p in store.config.profiles}) == 2
+        assert all(len(s.profile_ids) == 1 for s in store.config.subscriptions)
+    capsys.readouterr()
