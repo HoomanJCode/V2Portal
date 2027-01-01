@@ -8,6 +8,8 @@ every screen the same modern look.
 
 from __future__ import annotations
 
+from ..models import profile_display_kind
+
 from prompt_toolkit import PromptSession
 
 from ..outbounds.vpn import VPN_KINDS, detect_clients
@@ -121,7 +123,7 @@ def pick_profile(profiles, groups, subscriptions=(), servers=(), include_vpn: bo
     for profile in profiles:
         if not include_vpn and profile.kind in VPN_KINDS:
             continue
-        label = f"{profile.kind:>10}  {profile.name}"
+        label = f"{profile_display_kind(profile):>14}  {profile.name}"
         if profile.kind in VPN_KINDS and not clients.get(profile.kind):
             label += "  [client missing]"
         values.append((("profile", profile.id), label))

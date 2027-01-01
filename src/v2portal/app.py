@@ -1563,6 +1563,8 @@ def _profile_command(store: ConfigStore, args) -> int:
             profiles = [p for p in profiles if p.subscription_id == args.subscription]
         if getattr(args, "kind", None):
             profiles = [p for p in profiles if p.kind == args.kind]
+        from .models import profile_display_kind
+        labels = {p.id: profile_display_kind(p) for p in profiles}
         rows = [
             {"id": p.id, "name": p.name, "kind": p.kind, "engine": p.engine, "source": p.source, "subscription_id": p.subscription_id}
             for p in profiles
@@ -1583,12 +1585,12 @@ def _profile_command(store: ConfigStore, args) -> int:
                 for row in rows:
                     sub = row["subscription_id"] or ""
                     src = f"sub:{sub}" if sub else row["source"]
-                    table.add_row(row["id"], row["kind"], row["engine"], row["name"], src)
+                    table.add_row(row["id"], labels[row["id"]], row["engine"], row["name"], src)
                 Console().print(table)
             else:
                 for row in rows:
                     sub = f"  sub={row['subscription_id']}" if row["subscription_id"] else ""
-                    print(f"{row['id']}  {row['kind']:<11} {row['engine']:<8} {row['name']}{sub}")
+                    print(f"{row['id']}  {labels[row['id']]:<16} {row['engine']:<8} {row['name']}{sub}")
         else:
             print("no profiles")
         return 0

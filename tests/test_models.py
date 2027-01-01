@@ -63,3 +63,12 @@ def test_defaults_have_ids_and_timestamps():
     assert p.updated_at
     assert p.engine == "auto"
     assert p.kind == "manual"
+
+def test_profile_display_kind_is_non_persistent_and_safe():
+    from v2portal.models import profile_display_kind
+    raw = Profile(kind="manual", outbound={"protocol": "vless"})
+    assert profile_display_kind(raw) == "vless (JSON)"
+    assert raw.kind == "manual"
+    assert raw.to_dict()["kind"] == "manual"
+    assert profile_display_kind(Profile(kind="manual", outbound={"protocol": "private-token"})) == "manual"
+    assert profile_display_kind(Profile(kind="vless")) == "vless"

@@ -666,3 +666,8 @@ def test_profile_endpoint_supports_flat_xray_json_settings(protocol):
     assert latency.profile_endpoint(profile) == ("flat.example", 443)
     profile.outbound["settings"]["port"] = 99999
     assert latency.profile_endpoint(profile) == ("flat.example", None)
+
+def test_latency_failure_categories_never_display_raw_error():
+    assert latency._failure_category("http 403 secret-content") == "HTTP 403"
+    assert latency._failure_category("timeout secret-content") == "timeout"
+    assert latency._failure_category("unknown secret-content") == "request"

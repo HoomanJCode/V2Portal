@@ -179,6 +179,19 @@ class Profile:
         return cls(**_pick(data, cls))
 
 
+
+def profile_display_kind(profile) -> str:
+    """Show the protocol of a raw/manual profile without changing its kind."""
+    kind = profile.kind
+    outbound = getattr(profile, "outbound", {})
+    protocol = outbound.get("protocol") if isinstance(outbound, dict) else None
+    if kind == "manual" and protocol in (
+        "vmess", "vless", "trojan", "shadowsocks", "shadowsocksr", "socks", "http", "wireguard"
+    ):
+        return f"{protocol} (JSON)"
+    return kind
+
+
 @dataclass
 class Subscription:
     id: str = field(default_factory=new_id)

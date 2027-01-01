@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, replace
 from .. import config
 from ..engines import get_adapter, resolve_engine
 from ..engines.binary import BinaryError, locate_binary
-from ..models import Profile, RoutingConfig
+from ..models import Profile, RoutingConfig, profile_display_kind
 from ..outbounds.groups import Target
 from ..outbounds.vpn import VPN_KINDS
 from ..runner import Proc
@@ -179,7 +179,7 @@ def probe_endpoint(profile, timeout: float = 5.0) -> EndpointResult:
     result = EndpointResult(
         profile_id=profile.id,
         name=profile.name,
-        kind=profile.kind,
+        kind=profile_display_kind(profile),
         host=host,
         port=port,
     )
@@ -518,7 +518,7 @@ def test_websocket_profile(
     bin_dir=None,
 ) -> WebSocketResult:
     host, port = profile_endpoint(profile)
-    result = WebSocketResult(profile_id=profile.id, name=profile.name, kind=profile.kind, host=host, port=port)
+    result = WebSocketResult(profile_id=profile.id, name=profile.name, kind=profile_display_kind(profile), host=host, port=port)
     if profile.kind in VPN_KINDS or websocket_transport(profile) is None:
         result.error = "profile does not use WebSocket transport"
         result.not_testable = True
@@ -749,7 +749,7 @@ def test_profile(
 ) -> TestResult:
     if profile.kind in VPN_KINDS:
         return TestResult(
-            profile_id=profile.id, name=profile.name, kind=profile.kind, not_testable=True
+            profile_id=profile.id, name=profile.name, kind=profile_display_kind(profile), not_testable=True
         )
     engines = engines or {}
     engine = resolve_engine(profile.kind, "", profile.engine, settings.default_engine)
@@ -765,24 +765,24 @@ def test_profile(
         proc.start([str(binary), *adapter.run_args(path)])
         if not _wait_port(port):
             return TestResult(
-                profile_id=profile.id, name=profile.name, kind=profile.kind,
+                profile_id=profile.id, name=profile.name, kind=profile_display_kind(profile),
                 engine=engine, ok=False, error="engine did not start",
             )
         ok, latency, error = _http_latency(settings.test_url, port)
         host, dst_port = _url_authority(settings.test_url)
         connect_ms = _connect_ms(port, host, dst_port) if ok else None
         return TestResult(
-            profile_id=profile.id, name=profile.name, kind=profile.kind,
+            profile_id=profile.id, name=profile.name, kind=profile_display_kind(profile),
             engine=engine, ok=ok, latency_ms=latency, error=error, connect_ms=connect_ms,
         )
     except BinaryError as exc:
         return TestResult(
-            profile_id=profile.id, name=profile.name, kind=profile.kind,
+            profile_id=profile.id, name=profile.name, kind=profile_display_kind(profile),
             engine=engine, ok=False, error=str(exc),
         )
     except Exception as exc:  # pragma: no cover - defensive
         return TestResult(
-            profile_id=profile.id, name=profile.name, kind=profile.kind,
+            profile_id=profile.id, name=profile.name, kind=profile_display_kind(profile),
             engine=engine, ok=False, error=str(exc),
         )
     finally:
@@ -884,6 +884,22 @@ def collect_routing_target_profiles(store) -> list[Profile]:
     return result
 
 
+def _failure_category(error: str | None) -> str:
+    # Raw engine/library errors can contain full proxy/config values.
+    import re
+    value = (error or "").lower()
+    match = re.search(r"\bhttp\s+([1-5][0-9]{2})\b", value)
+    if match:
+        return f"HTTP {match.group(1)}"
+    for term, label in (("timeout", "timeout"), ("timed out", "timeout"),
+                        ("certificate", "TLS"), ("connection failed", "connection"),
+                        ("refused", "refused"), ("socks", "SOCKS"), ("proxy", "proxy"),
+                        ("unsupported", "unsupported"), ("engine", "engine")):
+        if term in value:
+            return label
+    return "request"
+
+
 def render_table(results: list[TestResult]) -> None:
     from rich.console import Console
     from rich.table import Table
@@ -909,9 +925,12 @@ def render_table(results: list[TestResult]) -> None:
         elif result.ok:
             status, style = "OK", "green"
         else:
-            status, style = "FAIL", "red"
+            status, style = f"FAIL ({_failure_category(result.error)})", "red"
         table.add_row(result.profile_id, result.name, result.kind, result.engine, connect, latency, status, style=style)
     console.print(table)
+    ok = sum(r.ok for r in results)
+    skip = sum(r.not_testable for r in results)
+    console.print(f"Working: {ok}/{len(results)}; failed: {len(results)-ok-skip}; skipped: {skip}")
 
 
 def save_results(results: list[TestResult], path=None) -> None:
