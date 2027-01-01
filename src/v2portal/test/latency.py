@@ -114,6 +114,11 @@ def profile_endpoint(profile) -> tuple[str, int | None]:
 
     settings = outbound.get("settings")
     if isinstance(settings, dict):
+        # Modern Xray JSON outbounds can put address/port directly in
+        # settings instead of the legacy vnext/servers arrays.
+        address = settings.get("address")
+        if isinstance(address, str) and address.strip():
+            return address.strip(), _normalized_port(settings.get("port"))
         servers = settings.get("vnext") or settings.get("servers")
         if isinstance(servers, list) and servers and isinstance(servers[0], dict):
             remote = servers[0]

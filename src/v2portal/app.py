@@ -1724,9 +1724,12 @@ def _profile_add_command(store: ConfigStore, args) -> int:
         profile = vpn.add_openconnect(args.name, args.server)
     elif kind == "server":
         from .outbounds.groups import server_profile
+        from .models import new_id
 
-        # Reference a running server as a socks/http profile on localhost.
+        # A dynamically resolved server profile shares its server ID, but
+        # a manually persisted profile is a separate entity.
         profile = server_profile(store, args.server_id, name=args.name)
+        profile.id = new_id()
         profile.source = "manual"
     else:
         return _command_help(args, "profile add")

@@ -383,3 +383,16 @@ def test_v3_config_loaded_without_migration(tmp_path):
     p = store.add_profile(Profile(name="p"))
     assert p.id.isdigit()
     assert len(p.id) <= 4
+
+def test_save_rejects_duplicate_entity_before_replacing_valid_file(tmp_path):
+    from v2portal.models import Profile, Subscription
+    path = tmp_path / "config.json"
+    store = ConfigStore(path)
+    store.load()
+    original = path.read_bytes()
+    store.add_profile(Profile(id="111", name="fixture"))
+    store.add_subscription(Subscription(id="111", name="duplicate"))
+    with pytest.raises(ValueError, match="duplicate entity id: 111"):
+        store.save()
+    assert path.read_bytes() == original
+    ConfigStore(path).load()

@@ -657,3 +657,12 @@ def test_save_and_load_results(tmp_path):
 
     path.write_text("not json", encoding="utf-8")
     assert latency.load_results(path) == []
+
+@pytest.mark.parametrize("protocol", ["vless", "shadowsocks"])
+def test_profile_endpoint_supports_flat_xray_json_settings(protocol):
+    profile = Profile(name="flat", kind="manual", outbound={
+        "protocol": protocol, "settings": {"address": "flat.example", "port": "443"}
+    })
+    assert latency.profile_endpoint(profile) == ("flat.example", 443)
+    profile.outbound["settings"]["port"] = 99999
+    assert latency.profile_endpoint(profile) == ("flat.example", None)

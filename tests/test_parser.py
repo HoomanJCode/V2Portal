@@ -215,3 +215,51 @@ def test_invalid_link_warning_does_not_reveal_credential(tmp_path):
     f.write_text("unknown://sensitive-user:sensitive-password@host")
     _, _, errors = import_subscription("S", f.as_uri())
     assert errors == ["link 1: invalid or unsupported share link"]
+
+def test_xray_flat_duplicate_labels_keep_distinct_outbound_identity(tmp_path):
+    from dataclasses import replace
+    from v2portal.models import Server, RoutingRule, new_id
+
+    path = tmp_path / "refresh.json"
+    outbound = {
+        "protocol": "vless",
+        "settings": {"address": "node.example", "port": 443,
+                     "id": "00000000-0000-0000-0000-000000000001",
+                     "encryption": "none"},
+    }
+    distinct = {**outbound, "streamSettings": {"network": "ws"}}
+    first = {"remarks": "same label", "outbounds": [outbound]}
+    duplicate = {"remarks": "different label", "outbounds": [outbound]}
+    other = {"remarks": "same label", "outbounds": [distinct]}
+    path.write_text(json.dumps([first, duplicate, other]))
+    sub, profiles, errors = import_subscription("fixture", path.as_uri())
+    assert not errors and len(profiles) == 2
+    assert profiles[0].share_link != profiles[1].share_link
+
+    # Simulate the valid old config from before refresh: two separate IDs
+    # referred to one canonical outbound due to provider remark variants.
+    store = ConfigStore(tmp_path / "config.json")
+    store.load()
+    store.add_subscription(sub)
+    for profile in profiles:
+        store.add_profile(profile)
+    old_alias = replace(profiles[0], id=new_id(), name="old alias")
+    store.add_profile(old_alias)
+    sub.profile_ids.append(old_alias.id)
+    group = store.add_group(Group(name="G", profile_ids=[old_alias.id, profiles[0].id]))
+    server = store.add_server(Server(name="S", outbound_id=old_alias.id, outbound_type="profile"))
+    rule = RoutingRule(target_id=old_alias.id)
+    store.config.routing.rules.append(rule)
+    store.save()
+    store.load()
+
+    refreshed, errors = update_subscription(store, sub.id)
+    assert not errors
+    assert [p.id for p in refreshed] == [p.id for p in profiles]
+    assert store.get_group(group.id).profile_ids == [profiles[0].id]
+    assert store.get_server(server.id).outbound_id == profiles[0].id
+    assert store.config.routing.rules[0].target_id == profiles[0].id
+    store.save()
+    store.load()
+    assert len(store.config.profiles) == 2
+    assert store.get_subscription(sub.id).profile_ids == [p.id for p in profiles]

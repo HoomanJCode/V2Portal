@@ -343,6 +343,8 @@ class ConfigStore:
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = self.config.to_dict()
+        # Never replace a loadable config with an invalid entity graph.
+        _validate_persisted_shape(data)
         fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix="config-", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
